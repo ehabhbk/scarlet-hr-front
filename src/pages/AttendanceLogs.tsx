@@ -64,7 +64,7 @@ export default function AttendanceLogs() {
   const [showManualModal, setShowManualModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
-  const [editForm, setEditForm] = useState({ fingerprint_time: "", edit_type: "attendance", notes: "" });
+  const [editForm, setEditForm] = useState({ punch_date: "", punch_kind: "in", fingerprint_time: "", edit_type: "attendance", notes: "" });
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [excuseReason, setExcuseReason] = useState("");
 
@@ -165,6 +165,7 @@ export default function AttendanceLogs() {
             has_delay: r.has_delay || false,
             excused: r.delay_excused || false,
             is_manual: false,
+            notes: r.notes || "",
             check_in_type: r.check_in_type,
             delay_minutes: r.check_in_delay_minutes || 0,
             delay_seconds: r.check_in_delay_seconds ?? null,
@@ -190,6 +191,7 @@ export default function AttendanceLogs() {
             has_delay: false,
             excused: r.check_out_excused || false,
             is_manual: false,
+            notes: r.notes || "",
             check_out_type: r.check_out_type,
             early_minutes: r.check_out_early_minutes || 0,
             early_seconds: r.check_out_early_seconds ?? null,
@@ -368,6 +370,39 @@ export default function AttendanceLogs() {
     }
   };
 
+  const handleShiftsExport = async () => {
+    if (!filters.employee_id) {
+      toast.warning("⚠️ اختر موظفاً أولاً");
+      return;
+    }
+
+    try {
+      const res = await api.get("/pdf/export/shifts", {
+        params: {
+          from_date: filters.from_date,
+          to_date: filters.to_date,
+          employee_id: filters.employee_id,
+        },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'text/html',
+        },
+      });
+
+      const printWindow = window.open('', '_blank');
+      if (!printWindow) {
+        toast.error("الرجاء السماح بالنوافذ المنبثقة لعرض كشف الورديات");
+        return;
+      }
+      printWindow.document.write(res.data);
+      printWindow.document.close();
+      setTimeout(() => printWindow.print(), 500);
+      toast.success("تم فتح كشف الورديات للطباعة");
+    } catch (e) {
+      toast.error("فشل في تصدير الورديات");
+    }
+  };
+
   const handleManualEntry = async () => {
     if (!manualEntry.employee_id) {
       toast.error("الرجاء اختيار الموظف");
@@ -420,8 +455,20 @@ export default function AttendanceLogs() {
   const openEditModal = (log) => {
     setEditingRecord(log);
     const ts = log.timestamp;
-    const timeStr = ts ? new Date(ts + (ts.includes('T') ? '' : 'Z')).toISOString().slice(11, 16) : "";
-    
+    // نفس طريقة القراءة المستخدمة في formatDateTime حتى يظهر في النافذة
+    // الوقت نفسه المعروض في السجل (بلا فرق الساعتين).
+    const punchDateObj = ts
+      ? (typeof ts === 'string' && !ts.includes('T') ? new Date(ts + 'Z') : new Date(ts))
+      : null;
+    const validPunchDate = punchDateObj && !isNaN(punchDateObj.getTime()) ? punchDateObj : null;
+    const timeStr = validPunchDate
+      ? validPunchDate.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
+      : "";
+    const dateStr = validPunchDate
+      ? `${validPunchDate.getFullYear()}-${String(validPunchDate.getMonth() + 1).padStart(2, '0')}-${String(validPunchDate.getDate()).padStart(2, '0')}`
+      : todayStr;
+    const punchKind = String(log.id || '').startsWith('out-') || String(log.type || '').startsWith('checkout') ? 'out' : 'in';
+
     let detectedType = "attendance";
     if (log.type?.startsWith('checkout_early')) detectedType = "checkout_early";
     else if (log.type?.startsWith('checkout_late')) detectedType = "checkout_late";
@@ -431,6 +478,8 @@ export default function AttendanceLogs() {
     else if (log.type?.startsWith('attendance')) detectedType = "attendance";
     
     setEditForm({
+      punch_date: dateStr,
+      punch_kind: punchKind,
       fingerprint_time: timeStr,
       edit_type: detectedType,
       notes: log.notes || "",
@@ -441,41 +490,26 @@ export default function AttendanceLogs() {
   const handleEditSave = async () => {
     if (!editingRecord) return;
     const recordId = editingRecord.record_id;
-    const payload: any = {};
-    const isCheckIn = ["attendance", "attendance_late", "attendance_early"].includes(editForm.edit_type);
-    const isCheckOut = ["checkout", "checkout_late", "checkout_early"].includes(editForm.edit_type);
-    const wasCheckIn = editingRecord.type?.startsWith("attendance") || editingRecord.type === "attendance";
-    const wasCheckOut = editingRecord.type?.startsWith("checkout") || editingRecord.type === "checkout";
-    
-    if (isCheckIn && editForm.fingerprint_time) {
-      payload.check_in_time = editForm.fingerprint_time;
-      if (editForm.edit_type === "attendance_late") payload.check_in_type = "late";
-      else if (editForm.edit_type === "attendance_early") payload.check_in_type = "early";
-      else payload.check_in_type = "on_time";
-      if (wasCheckOut) {
-        payload.check_out_time = "";
-        payload.check_out_type = "";
-      }
+    if (!editForm.punch_date || !editForm.fingerprint_time) {
+      toast.error("الرجاء إدخال تاريخ ووقت البصمة");
+      return;
     }
-    if (isCheckOut && editForm.fingerprint_time) {
-      payload.check_out_time = editForm.fingerprint_time;
-      if (editForm.edit_type === "checkout_late") payload.check_out_type = "late";
-      else if (editForm.edit_type === "checkout_early") payload.check_out_type = "early";
-      else payload.check_out_type = "on_time";
-      if (wasCheckIn) {
-        payload.check_in_time = "";
-        payload.check_in_type = "";
-      }
-    }
-    if (editForm.notes !== undefined) {
-      payload.notes = editForm.notes;
-    }
+
+    // الخادم يعدّل البصمة نفسها في سجلها (الوقت + النوع) دون حذف الصف.
+    const payload: any = {
+      punch_kind: editForm.punch_kind,
+      edit_type: editForm.edit_type,
+      fingerprint_time: `${editForm.punch_date}T${editForm.fingerprint_time}:00`,
+      notes: editForm.notes || "",
+    };
+
     try {
       await api.put(`/attendance-records/${recordId}`, payload, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      toast.success("تم تعديل السجل بنجاح");
+      toast.success("تم تعديل البصمة بنجاح");
       setShowEditModal(false);
+      setEditingRecord(null);
       loadLogs();
     } catch (e) {
       toast.error(e.response?.data?.message || "فشل في التعديل");
@@ -732,6 +766,15 @@ export default function AttendanceLogs() {
                 type="button"
               >
                 تصدير / طباعة
+              </button>
+              <button
+                onClick={handleShiftsExport}
+                disabled={!filters.employee_id}
+                className="bg-amber-600 text-white px-4 py-2 rounded-lg hover:bg-amber-700 font-semibold disabled:opacity-50"
+                type="button"
+                title="يظهر عدد أيام الحضور وعدد الورديات وورديات كل يوم في الفترة المحددة"
+              >
+                🧾 تصدير الورديات
               </button>
               <button
                 onClick={handlePresentNowPrint}
@@ -1166,14 +1209,28 @@ export default function AttendanceLogs() {
               </p>
 
               <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium mb-1">وقت البصمة</label>
-                  <input
-                    type="time"
-                    value={editForm.fingerprint_time}
-                    onChange={(e) => setEditForm(f => ({ ...f, fingerprint_time: e.target.value }))}
-                    className="w-full border rounded-lg px-3 py-2"
-                  />
+                <p className="text-xs text-green-700 bg-green-50 border border-green-100 rounded-lg p-2">
+                  سيُعدَّل وقت البصمة ونوعها في نفس السجل، وتبقى ظاهرة فيه.
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm font-medium mb-1">تاريخ البصمة</label>
+                    <input
+                      type="date"
+                      value={editForm.punch_date}
+                      onChange={(e) => setEditForm(f => ({ ...f, punch_date: e.target.value }))}
+                      className="w-full border rounded-lg px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-1">وقت البصمة</label>
+                    <input
+                      type="time"
+                      value={editForm.fingerprint_time}
+                      onChange={(e) => setEditForm(f => ({ ...f, fingerprint_time: e.target.value }))}
+                      className="w-full border rounded-lg px-3 py-2"
+                    />
+                  </div>
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-1">النوع</label>

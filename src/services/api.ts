@@ -1,6 +1,6 @@
 import axios, { AxiosInstance, AxiosRequestConfig } from "axios";
 
-const API_HOST = "http://server1/scarlet-hr-app/public";
+const API_HOST = "http://server/scarlet-hr-app/public";
 
 const api: AxiosInstance = axios.create({
   baseURL: `${API_HOST}/api`,
