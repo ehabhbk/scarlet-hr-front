@@ -3709,6 +3709,8 @@ const AVAILABLE_PERMISSIONS = [
   { key: 'attendance.manage', label: 'إدارة الحضور', module: 'attendance' },
   { key: 'attendance.sync', label: 'مزامنة الحضور', module: 'attendance' },
   { key: 'attendance.excuse', label: 'قبول عذر', module: 'attendance' },
+  { key: 'attendance.edit_punch', label: 'تعديل بصمة', module: 'attendance' },
+  { key: 'attendance.manual_entry', label: 'تسجيل حضور يدوي', module: 'attendance' },
   // Devices
   { key: 'devices.view', label: 'عرض الأجهزة', module: 'devices' },
   { key: 'devices.manage', label: 'إدارة الأجهزة', module: 'devices' },

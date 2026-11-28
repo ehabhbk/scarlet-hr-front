@@ -51,6 +51,8 @@ export default function AttendanceLogs() {
   }, []);
 
   const canExcuse = permissions.includes('*') || permissions.includes('attendance.excuse') || permissions.includes('attendance.manage');
+  const canEditPunch = permissions.includes('*') || permissions.includes('attendance.edit_punch') || permissions.includes('attendance.manage');
+  const canManualEntry = permissions.includes('*') || permissions.includes('attendance.manual_entry') || permissions.includes('attendance.manage');
 
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -141,6 +143,10 @@ export default function AttendanceLogs() {
         return true;
       };
 
+      // معرّف ثابت للبصمة لا يتغيّر عند تبديل نوعها (حضور ↔ انصراف)،
+      // فتبقى الصف نفسه في السجل ولا تختفي البصمة المعدّلة.
+      const punchId = (id, ts) => `p-${id}-${String(ts || '').replace(/\D/g, '').slice(0, 14)}`;
+
       const processedLogs = Array.isArray(records) ? records.flatMap(r => {
         const logs = [];
         const deviceName = r.device_name || r.employee?.attendance_device?.name ||
@@ -149,7 +155,8 @@ export default function AttendanceLogs() {
         // Check-in record — سجل اليوم فقط: يظهر فقط إن وقع بتاريخ النطاق
         if (r.check_in_time && dayInRange(r.check_in_time)) {
           logs.push({
-            id: `in-${r.id}`,
+            id: punchId(r.id, r.check_in_time),
+            punch_kind: 'in',
             record_id: r.id,
             device_user_id: r.employee?.device_user_id || '-',
             employee_id: r.employee_id,
@@ -175,7 +182,8 @@ export default function AttendanceLogs() {
         // Check-out record
         if (r.check_out_time && dayInRange(r.check_out_time)) {
           logs.push({
-            id: `out-${r.id}`,
+            id: punchId(r.id, r.check_out_time),
+            punch_kind: 'out',
             record_id: r.id,
             device_user_id: r.employee?.device_user_id || '-',
             employee_id: r.employee_id,
@@ -202,6 +210,7 @@ export default function AttendanceLogs() {
         if (!r.check_in_time && r.is_absent && dayInRange(r.date)) {
           logs.push({
             id: `abs-${r.id}`,
+            punch_kind: null,
             record_id: r.id,
             device_user_id: r.employee?.device_user_id || '-',
             employee_id: r.employee_id,
@@ -467,7 +476,7 @@ export default function AttendanceLogs() {
     const dateStr = validPunchDate
       ? `${validPunchDate.getFullYear()}-${String(validPunchDate.getMonth() + 1).padStart(2, '0')}-${String(validPunchDate.getDate()).padStart(2, '0')}`
       : todayStr;
-    const punchKind = String(log.id || '').startsWith('out-') || String(log.type || '').startsWith('checkout') ? 'out' : 'in';
+    const punchKind = log.punch_kind || (String(log.id || '').startsWith('out-') || String(log.type || '').startsWith('checkout') ? 'out' : 'in');
 
     let detectedType = "attendance";
     if (log.type?.startsWith('checkout_early')) detectedType = "checkout_early";
@@ -510,6 +519,10 @@ export default function AttendanceLogs() {
       toast.success("تم تعديل البصمة بنجاح");
       setShowEditModal(false);
       setEditingRecord(null);
+      // إن كانت الواجهة مفلترة بنوع آخر، نعيد عرض الكل حتى تبقى البصمة المعدّلة ظاهرة.
+      if (typeFilter !== 'all' && typeFilter !== editForm.edit_type) {
+        setTypeFilter('all');
+      }
       loadLogs();
     } catch (e) {
       toast.error(e.response?.data?.message || "فشل في التعديل");
@@ -737,13 +750,15 @@ export default function AttendanceLogs() {
               >
                 📅 تقويم الحضور
               </button>
-              <button
-                onClick={() => setShowManualModal(true)}
-                className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 font-semibold"
-                type="button"
-              >
-                + تسجيل يدوي
-              </button>
+              {canManualEntry && (
+                <button
+                  onClick={() => setShowManualModal(true)}
+                  className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 font-semibold"
+                  type="button"
+                >
+                  + تسجيل يدوي
+                </button>
+              )}
               <button
                 onClick={loadLogs}
                 className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 font-semibold"
@@ -907,7 +922,7 @@ export default function AttendanceLogs() {
                           </td>
                           <td className="p-3">
                             <div className="flex items-center gap-1 flex-wrap">
-                              {!row.is_absent && row.type !== 'absence' && (
+                              {canEditPunch && !row.is_absent && row.type !== 'absence' && (
                                 <button
                                   onClick={() => openEditModal(row)}
                                   className="text-xs bg-blue-500 text-white px-2 py-1 rounded hover:bg-blue-600"
@@ -1094,8 +1109,8 @@ export default function AttendanceLogs() {
                 <button
                   onClick={async () => {
                     try {
-                      // Extract actual record ID from display ID (in-14, out-14, abs-14)
-                      const actualRecordId = selectedRecord.record_id || selectedRecord.id.replace(/^(in|out|abs)-/, '');
+                      // معرّف السجل الحقيقي (معرّف العرض قد يكون p-{id}-{timestamp} أو abs-{id})
+                      const actualRecordId = selectedRecord.record_id || String(selectedRecord.id || '').replace(/^(in|out|abs|p)-/, '').split('-')[0];
                       
                       let endpoint = `/attendance-records/${actualRecordId}`;
                       
@@ -1105,7 +1120,7 @@ export default function AttendanceLogs() {
                       if (selectedRecord.is_absent) {
                         // Absence - use excuse-absence
                         endpoint += '/excuse-absence';
-                      } else if (recordId.startsWith('out-')) {
+                      } else if (selectedRecord.punch_kind === 'out' || recordId.startsWith('out-')) {
                         // Checkout record (early leave) - use excuse-early-leave
                         endpoint += '/excuse-early-leave';
                       } else if (selectedRecord.is_manual) {
