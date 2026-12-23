@@ -109,6 +109,7 @@ export default function Employee() {
   });
   const [contractData, setContractData] = useState({
     duration_months: 24,
+    start_date: "",
   });
   const [advanceData, setAdvanceData] = useState({
     type: "short",
@@ -552,10 +553,13 @@ export default function Employee() {
   const generateContract = async () => {
     try {
       const response = await api.get(`/employees/${employee.id}/contract`, {
-        params: { duration_months: contractData.duration_months },
+        params: {
+          duration_months: contractData.duration_months,
+          start_date: contractData.start_date || undefined,
+        },
         responseType: 'blob',
       });
-      
+
       const url = window.URL.createObjectURL(new Blob([response.data]));
       const link = document.createElement('a');
       link.href = url;
@@ -564,13 +568,37 @@ export default function Employee() {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      
-      toast.success("✅ تم إنشاء العقد بنجاح");
+
+      toast.success("✅ تم حفظ العقد بنجاح");
       setShowContractModal(false);
+      refreshEmployee();
     } catch (error) {
       console.error('Error generating contract:', error);
       toast.error("❌ فشل إنشاء العقد");
     }
+  };
+
+  const getContractRemainingDays = () => {
+    if (!employee?.contract_end_date) return null;
+    const end = new Date(employee.contract_end_date + 'T00:00:00');
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return Math.ceil((end.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  };
+
+  const getRenewalPreview = () => {
+    const months = parseInt(contractData.duration_months) || 0;
+    if (!months) return null;
+    const startBase = contractData.start_date
+      ? new Date(contractData.start_date + 'T00:00:00')
+      : (employee?.contract_end_date ? new Date(new Date(employee.contract_end_date + 'T00:00:00').getTime() + 86400000) : new Date());
+    const end = new Date(startBase);
+    end.setMonth(end.getMonth() + months);
+    end.setDate(end.getDate() - 1);
+    return {
+      start: startBase.toISOString().slice(0, 10),
+      end: end.toISOString().slice(0, 10),
+    };
   };
 
   if (!employee) {
@@ -733,6 +761,62 @@ export default function Employee() {
                   عرض السيرة الذاتية
                 </button>
               )}
+            </div>
+
+            {/* بطاقة العقد */}
+            <div className="bg-indigo-50 shadow-lg rounded-xl p-6">
+              <h3 className="text-xl font-bold text-indigo-800 mb-4">📄 معلومات العقد</h3>
+              <div className="space-y-2">
+                <div className="flex justify-between">
+                  <span className="text-gray-600">تاريخ بداية العقد:</span>
+                  <span className="font-semibold">{employee.contract_start_date ? formatDateDisplay(employee.contract_start_date) : "غير محدد"}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">تاريخ نهاية العقد:</span>
+                  <span className="font-semibold">{employee.contract_end_date ? formatDateDisplay(employee.contract_end_date) : "غير محدد"}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">مدة العقد:</span>
+                  <span className="font-semibold">{employee.contract_duration_months ? `${employee.contract_duration_months} شهر` : "غير محدد"}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">الفترة المتبقية:</span>
+                  <span className={`font-semibold ${(() => { const d = getContractRemainingDays(); if (d === null) return 'text-gray-600'; if (d < 0) return 'text-red-600'; if (d <= 30) return 'text-yellow-700'; return 'text-green-700'; })()}`}>
+                    {(() => {
+                      const d = getContractRemainingDays();
+                      if (d === null) return "غير محدد";
+                      if (d < 0) return `منتهي منذ ${Math.abs(d)} يوم`;
+                      return `${d} يوم`;
+                    })()}
+                  </span>
+                </div>
+              </div>
+              <div className="mt-4 flex gap-2">
+                {(employee.contract_attachment_url || employee.contract_attachment) && (
+                  <a
+                    href={employee.contract_attachment_url || getStorageUrl(employee.contract_attachment)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 flex-1 text-center"
+                  >
+                    عرض العقد المرفق
+                  </a>
+                )}
+                {canCreateContract && (
+                  <button
+                    onClick={() => {
+                      setContractData({
+                        duration_months: employee.contract_duration_months || 24,
+                        start_date: employee.contract_end_date ? new Date(new Date(employee.contract_end_date + 'T00:00:00').getTime() + 86400000).toISOString().slice(0,10) : ''
+                      });
+                      setShowContractModal(true);
+                    }}
+                    className="bg-white border border-indigo-600 text-indigo-700 px-4 py-2 rounded-lg hover:bg-indigo-50 flex-1"
+                  >
+                    {employee.contract_end_date ? 'تجديد العقد' : 'إنشاء عقد'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* بطاقة تفاصيل الراتب */}
@@ -1714,8 +1798,16 @@ export default function Employee() {
           {/* مودل إنشاء العقد */}
           {showContractModal && (
             <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50">
-              <div className="bg-white rounded-lg shadow-lg p-6 w-[500px]">
-                <h2 className="text-xl font-bold mb-4">📄 {employee.contract ? 'تجديد عقد عمل' : 'إنشاء عقد عمل'}</h2>
+              <div className="bg-white rounded-lg shadow-lg p-6 w-[520px]">
+                <h2 className="text-xl font-bold mb-4">📄 {employee.contract_end_date ? 'تجديد عقد عمل' : 'إنشاء عقد عمل'}</h2>
+
+                <label className="block mb-2">تاريخ بداية العقد:</label>
+                <input
+                  type="date"
+                  value={contractData.start_date || ''}
+                  onChange={(e) => setContractData({ ...contractData, start_date: e.target.value })}
+                  className="w-full border rounded p-2 mb-4"
+                />
 
                 <label className="block mb-2">مدة العقد (بالأشهر):</label>
                 <input
@@ -1726,13 +1818,22 @@ export default function Employee() {
                   className="w-full border rounded p-2 mb-4"
                 />
 
-                <div className="bg-gray-50 p-4 rounded-lg mb-4">
+                <div className="bg-gray-50 p-4 rounded-lg mb-4 space-y-1 text-sm">
                   <p className="font-semibold mb-2">معلومات العقد:</p>
                   <p>اسم الموظف: {employee.name}</p>
                   <p>الوظيفة: {employee.position}</p>
                   <p>القسم: {employee.department?.name || "غير محدد"}</p>
-                  <p>الراتب الأساسي: {employee.base_salary}</p>
                   <p>تاريخ التعيين: {formatDateDisplay(employee.hire_date)}</p>
+                  {employee.contract_end_date && <p>نهاية العقد الحالي: {formatDateDisplay(employee.contract_end_date)}</p>}
+                  {(() => {
+                    const p = getRenewalPreview();
+                    return p ? (
+                      <div className="mt-2 pt-2 border-t text-indigo-800">
+                        <p className="font-semibold">الفترة بعد التجديد/الإنشاء:</p>
+                        <p>من: {formatDateDisplay(p.start)} إلى: {formatDateDisplay(p.end)}</p>
+                      </div>
+                    ) : null;
+                  })()}
                 </div>
 
                 <div className="flex justify-between mt-6">
@@ -1746,7 +1847,7 @@ export default function Employee() {
                     onClick={generateContract}
                     className="bg-indigo-600 text-white px-4 py-2 rounded hover:bg-indigo-700"
                   >
-                    {employee.contract ? 'تجديد العقد' : 'إنشاء العقد'}
+                    {employee.contract_end_date ? 'تجديد العقد' : 'إنشاء العقد'}
                   </button>
                 </div>
               </div>

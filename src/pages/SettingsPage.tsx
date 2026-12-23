@@ -2236,6 +2236,17 @@ function AdvancesTab({
               />
               <p className="text-xs text-gray-500 mt-1">يتم احتساب المبلغ تلقائياً من إجمالي الراتب الشهري</p>
             </div>
+            <div>
+              <label className="block text-sm font-medium mb-1 text-right">أشهر الخدمة المطلوبة</label>
+              <input
+                type="number"
+                min="0"
+                value={shortAdvance.min_service_months ?? 0}
+                onChange={(e) => updateShortAdvance('min_service_months', parseInt(e.target.value) || 0)}
+                className="w-full border rounded-lg px-3 py-2 text-right"
+              />
+              <p className="text-xs text-gray-500 mt-1">يجب أن يكون الموظف قد أكمل هذه المدة من تاريخ التعيين قبل طلب السلفة القصيرة (0 = بدون شرط)</p>
+            </div>
             <div className="bg-green-100 p-3 rounded-lg">
               <p className="text-sm text-green-800">
                 <strong>مثال:</strong> راتب 200,000 × {shortAdvance.max_percent || 50}% = {((200000 * (shortAdvance.max_percent || 50)) / 100).toLocaleString()} ج.س (الحد الأقصى المسموح)

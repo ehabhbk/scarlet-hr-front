@@ -37,3 +37,25 @@ nav {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
+
+
+/* responsive tables */
+.table-responsive, .overflow-x-auto { -webkit-overflow-scrolling: touch; }
+table { width: 100%; }
+
+/* mobile tweaks */
+@media (max-width: 768px) {
+  .main-content { margin-right: 0 !important; }
+  /* make fixed-width modals fit */
+  .fixed.inset-0 > div { max-width: calc(100vw - 2rem) !important; }
+  /* stack common grids */
+  .grid.grid-cols-3, .grid.grid-cols-4, .grid.grid-cols-2 { grid-template-columns: 1fr !important; }
+  .md\:grid-cols-2, .md\:grid-cols-3, .md\:grid-cols-4 { grid-template-columns: 1fr !important; }
+  /* prevent horizontal blowout */
+  body, #root { overflow-x: hidden; }
+  .p-6 { padding: 1rem; }
+  .text-3xl { font-size: 1.5rem; line-height: 2rem; }
+}
+@media (max-width: 480px) {
+  .text-2xl { font-size: 1.25rem; line-height: 1.75rem; }
+}
