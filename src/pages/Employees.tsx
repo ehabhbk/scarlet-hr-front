@@ -549,8 +549,11 @@ export default function Employees() {
       setShowEditModal(false);
       loadData();
     } catch (err) {
-      toast.error("❌ فشل تحديث البيانات");
-      console.error(err);
+      const msg = err?.response?.data?.message;
+      const errors = err?.response?.data?.errors;
+      const firstErr = errors ? Object.values(errors).flat()[0] : null;
+      toast.error(firstErr || msg || "❌ فشل تحديث البيانات");
+      console.error("Employee update failed", err?.response?.data || err);
     } finally {
       setEditLoading(false);
     }
